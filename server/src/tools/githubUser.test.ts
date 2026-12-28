@@ -178,3 +178,59 @@ it('throws an error when the GitHub API request times out', async () => {
     githubUser.invoke({ username: 'torvalds' }),
   ).rejects.toThrow(/timed out/i);
 });
+
+it('omits blank and whitespace-only profile fields', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        login: 'octocat',
+        name: '   ',
+        bio: '',
+        company: '  ',
+        location: null,
+        public_repos: 0,
+        followers: 0,
+        created_at: '2011-01-25T18:44:36Z',
+        html_url: 'https://github.com/octocat',
+      }),
+      { status: 200 },
+    ),
+  );
+
+  vi.stubGlobal('fetch', fetchMock);
+
+  const result = await githubUser.invoke({ username: 'octocat' });
+
+  expect(JSON.parse(result)).toEqual({
+    username: 'octocat',
+    publicRepositories: 0,
+    followers: 0,
+    joinedYear: 2011,
+    profileUrl: 'https://github.com/octocat',
+  });
+});
+
+it('rejects malformed created_at dates', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        login: 'octocat',
+        name: null,
+        bio: null,
+        company: null,
+        location: null,
+        public_repos: 0,
+        followers: 0,
+        created_at: 'not-a-valid-date',
+        html_url: 'https://github.com/octocat',
+      }),
+      { status: 200 },
+    ),
+  );
+
+  vi.stubGlobal('fetch', fetchMock);
+
+  await expect(
+    githubUser.invoke({ username: 'octocat' }),
+  ).rejects.toThrow(/unexpected github api response/i);
+});

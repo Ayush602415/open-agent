@@ -14,10 +14,12 @@ const responseSchema = z.object({
   location: z.string().nullable(),
   public_repos: z.number(),
   followers: z.number(),
-  created_at: z.string(),
+  created_at: z.string().refine(
+  (value) => !Number.isNaN(Date.parse(value)),
+  'Invalid created_at date',
+),
   html_url: z.string(),
 });
-
 
 export default tool(
   async ({ username }) => {
@@ -56,20 +58,19 @@ export default tool(
 
       const profile = {
         username: validData.data.login,
-        name: validData.data.name,
-        bio: validData.data.bio,
-        company: validData.data.company,
-        location: validData.data.location,
+        name: validData.data.name?.trim() ?? null,
+        bio: validData.data.bio?.trim() ?? null,
+        company: validData.data.company?.trim() ?? null,
+        location: validData.data.location?.trim() ?? null,
         publicRepositories: validData.data.public_repos,
         followers: validData.data.followers,
-        joinedYear: new Date(validData.data.created_at).getFullYear(),
+        joinedYear: new Date(validData.data.created_at).getUTCFullYear(),
         profileUrl: validData.data.html_url,
-        };
+      };
 
-    return JSON.stringify(Object.fromEntries(
-        Object.entries(profile).filter(([, value]) => value !== null),
-  ),)
-
+      return JSON.stringify(
+        Object.fromEntries(Object.entries(profile).filter(([, value]) => value !== null && value !== '')),
+      );
     } catch (error) {
       if (error instanceof Error) {
         if (error.name === 'TimeoutError' || error.name === 'AbortError') {
