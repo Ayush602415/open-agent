@@ -25,6 +25,7 @@ function renderMessages(messages: Message[]) {
       activeTools={[]}
       onSuggestion={vi.fn()}
       onRegenerate={vi.fn()}
+      onToggleSaved={vi.fn()}
     />,
   );
 }

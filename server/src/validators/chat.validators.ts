@@ -1,4 +1,4 @@
-import { body, param } from 'express-validator';
+import { body, matchedData, param, query } from 'express-validator';
 import { tools } from '../agent/toolRegistry.js';
 
 const toolNames = new Set(tools.map((tool) => tool.name));
@@ -35,4 +35,35 @@ export const renameConversationValidators = [
 export const conversationToolsValidators = [
   param('conversationId').isMongoId().withMessage('Invalid conversation id'),
   disabledToolsValidator(),
+];
+
+export const saveMessageValidators = [
+  param('conversationId').isMongoId().withMessage('Invalid conversation ID'),
+  param('messageId').isMongoId().withMessage('Invalid message ID'),
+  body('saved').custom((value) => typeof value === 'boolean').withMessage('Saved must be a boolean'),
+];
+
+export const savedMessagesValidators = [
+  query('beforeSavedAt')
+    .optional()
+    .isISO8601()
+    .withMessage('Invalid saved date'),
+
+  query('beforeId')
+    .optional()
+    .isMongoId()
+    .withMessage('Invalid message ID'),
+
+  query().custom((_, { req }) => {
+    const { beforeSavedAt, beforeId } = matchedData<{
+      beforeSavedAt?: string;
+      beforeId?: string;
+    }>(req, { locations: ['query'] });
+
+    if (Boolean(beforeSavedAt) !== Boolean(beforeId)) {
+      throw new Error('Both pagination cursor fields are required');
+    }
+
+    return true;
+  }),
 ];

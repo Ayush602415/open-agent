@@ -16,6 +16,7 @@ interface MessageFields {
   usage?: TokenUsage;
   createdAt: Date;
   updatedAt: Date;
+  savedAt: Date;
 }
 
 const tokenUsageSchema = new Schema<TokenUsage>(
@@ -35,6 +36,7 @@ const messageSchema = new Schema<MessageFields>(
     content: { type: String, required: true },
     toolsUsed: { type: [String], default: [] },
     usage: { type: tokenUsageSchema, required: false },
+    savedAt: {type: Date , required: false}
   },
   {
     timestamps: true,
@@ -49,6 +51,9 @@ const messageSchema = new Schema<MessageFields>(
 );
 
 messageSchema.index({ chatId: 1, userId: 1, createdAt: 1, _id: 1 });
+messageSchema.index({userId: 1 , savedAt: -1 , _id: -1},
+  {partialFilterExpression: {savedAt: {$type: 'date'}}}
+);
 /** Mongoose model for persisted chat messages. */
 export const MessageModel = model('Message', messageSchema);
 export type MessageRecord = InferSchemaType<typeof messageSchema>;

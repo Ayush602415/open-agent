@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import type { Chat } from '../api/chats.ts';
 import { groupChatsByDate } from '../utils/groupChatsByDate.ts';
 import { Icon } from './Icon.tsx';
@@ -37,6 +37,7 @@ export function ChatSidebar({
   onClose,
   onCollapse,
 }: Props) {
+  const location = useLocation();
   const [query, setQuery] = useState('');
   const [editingChatId, setEditingChatId] = useState<string | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
@@ -86,6 +87,19 @@ export function ChatSidebar({
           <Icon name="plus" />
           New chat
         </button>
+        <Link
+          to="/saved-messages"
+          onClick={onClose}
+          aria-current={location.pathname === '/saved-messages' ? 'page' : undefined}
+          className={`mt-3 flex h-11 items-center gap-3 rounded-full px-4 text-sm transition-colors ${
+            location.pathname === '/saved-messages'
+              ? 'bg-surface font-medium text-text'
+              : 'text-muted hover:bg-hover hover:text-text'
+          }`}
+        >
+          <Icon name="bookmark" className="size-4" />
+          Saved messages
+        </Link>
         <label className="relative mt-4 block">
           <span className="sr-only">Search chats</span>
           <Icon name="search" className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />

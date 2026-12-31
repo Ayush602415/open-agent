@@ -27,6 +27,14 @@ describe('ChatSidebar search', () => {
     );
   }
 
+  it('links to the saved messages page', () => {
+    renderSidebar();
+    expect(screen.getByRole('link', { name: 'Saved messages' })).toHaveAttribute(
+      'href',
+      '/saved-messages',
+    );
+  });
+
   it('filters chat titles case-insensitively', async () => {
     const user = userEvent.setup();
     renderSidebar();

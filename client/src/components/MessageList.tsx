@@ -18,6 +18,7 @@ type Props = {
   activeTools: ActiveTool[];
   onSuggestion: (text: string) => void;
   onRegenerate: (messageId: string) => void;
+  onToggleSaved: (messageId: string, saved: boolean) => void;
 };
 
 const suggestions = [
@@ -34,6 +35,7 @@ export function MessageList({
   activeTools,
   onSuggestion,
   onRegenerate,
+  onToggleSaved,
 }: Props) {
   if (loading) {
     return (
@@ -75,12 +77,25 @@ export function MessageList({
           index === messages.length - 1 &&
           messages[index - 1]?.role === 'user';
 
+        const isPersisted = /^[a-f\d]{24}$/i.test(message.id);
+
         return message.role === 'user' ? (
-          <article
-            key={message.id}
-            className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-card bg-accent px-5 py-3.5 leading-7 text-accent-text"
-          >
-            {message.content}
+          <article key={message.id}>
+            <div className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-card bg-accent px-5 py-3.5 leading-7 text-accent-text">
+              {message.content}
+            </div>
+
+            {isPersisted && (
+              <div className="mt-2 flex justify-end">
+                <IconButton
+                  label={message.savedAt ? 'Unsave message' : 'Save message'}
+                  onClick={() => onToggleSaved(message.id, !message.savedAt)}
+                  className="size-9"
+                >
+                  <Icon name="bookmark" className="size-[18px]" />
+                </IconButton>
+              </div>
+            )}
           </article>
         ) : (
           <AssistantMessage
@@ -90,6 +105,7 @@ export function MessageList({
             activeTools={activeTools}
             canRegenerate={canRegenerate}
             onRegenerate={() => onRegenerate(message.id)}
+            onToggleSaved={() => onToggleSaved(message.id, !message.savedAt)}
           />
         );
       })}
@@ -103,12 +119,14 @@ function AssistantMessage({
   activeTools,
   canRegenerate,
   onRegenerate,
+  onToggleSaved,
 }: {
   message: Message;
   busy: boolean;
   activeTools: ActiveTool[];
   canRegenerate: boolean;
   onRegenerate: () => void;
+  onToggleSaved: () => void;
 }) {
   const pending = message.id === 'assistant-pending' || message.id === 'assistant-regenerating';
   const tools = pending
@@ -142,6 +160,13 @@ function AssistantMessage({
       {!pending && message.content && (
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <CopyButton text={message.content} />
+          <IconButton
+            label={message.savedAt ? 'Unsave message' : 'Save message'}
+            onClick={onToggleSaved}
+            className="-ml-2.5 size-9"
+          >
+            <Icon name="bookmark" className="size-[18px]" />
+          </IconButton>
           {message.usage && (
             <span className="text-xs text-muted">
               {message.usage.isEstimated ? '~' : ''}

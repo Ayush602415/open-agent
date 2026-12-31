@@ -12,6 +12,24 @@ export type Message = {
   content: string;
   toolsUsed?: string[];
   usage?: TokenUsage;
+  savedAt?: string
+};
+
+export type SavedMessage = Message & {
+  savedAt: string;
+  chatId: string | {
+    _id?: string;
+    id?: string;
+    title: string;
+  };
+};
+
+export type SavedMessagesResponse = {
+  messages: SavedMessage[];
+  nextPage: {
+    beforeSavedAt: string;
+    beforeId: string;
+  } | null;
 };
 
 export async function listChats(): Promise<Chat[]> {
@@ -55,4 +73,35 @@ export function streamMessage(content: string, conversationId?: string, disabled
 /** Streams a replacement for the latest assistant answer in a conversation. */
 export function streamRegenerate(chatId: string): Promise<Response> {
   return requestStream(`/conversation/${chatId}/regenerate`, { method: 'POST' });
+}
+
+export async function updateMessageSavedStatus(
+  chatId: string,
+  messageId: string,
+  saved: boolean,
+): Promise<Message> {
+  return request<Message>(
+    `/conversation/${chatId}/messages/${messageId}/saved`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ saved }),
+    },
+  );
+}
+
+export async function listSavedMessages(
+  cursor?: SavedMessagesResponse['nextPage'],
+): Promise<SavedMessagesResponse> {
+  const params = new URLSearchParams();
+
+  if (cursor) {
+    params.set('beforeSavedAt', cursor.beforeSavedAt);
+    params.set('beforeId', cursor.beforeId);
+  }
+
+  const query = params.toString();
+
+  return request<SavedMessagesResponse>(
+    `/saved-messages${query ? `?${query}` : ''}`,
+  );
 }

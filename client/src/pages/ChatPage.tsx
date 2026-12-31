@@ -9,6 +9,7 @@ import {
   streamMessage,
   streamRegenerate,
   updateChatTools,
+  updateMessageSavedStatus,
   type Chat,
   type Message,
 } from '../api/chats.ts';
@@ -67,6 +68,7 @@ export function ChatPage() {
   const [error, setError] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
+  const [toast, setToast] = useState('');
   const [activeTools, setActiveTools] = useState<ActiveTool[]>([]);
   const [newChatDisabledTools, setNewChatDisabledTools] = useState<string[]>([]);
   const [savingTools, setSavingTools] = useState(false);
@@ -97,6 +99,12 @@ export function ChatPage() {
     currentChatId.current = chatId;
     if (chatId) setNewChatDisabledTools([]);
   }, [chatId]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timeout = window.setTimeout(() => setToast(''), 2500);
+    return () => window.clearTimeout(timeout);
+  }, [toast]);
 
   useEffect(() => {
     listChats()
@@ -223,6 +231,40 @@ export function ChatPage() {
   async function handleRenameChat(id: string, newTitle: string) {
     const updatedChat = await renameChat(id, newTitle);
     setChats((current) => current.map((chat) => (chat.id === id ? updatedChat : chat)));
+  }
+
+  async function handleToggleSaved(messageId: string, saved: boolean) {
+    if (!chatId) return;
+    const previousMessage = messages.find((message) => message.id === messageId);
+    if (!previousMessage) return;
+    const previousSavedAt = previousMessage.savedAt;
+
+    setMessages((current) =>
+      current.map((message) =>
+        message.id === messageId
+          ? { ...message, savedAt: saved ? new Date().toISOString() : undefined }
+          : message,
+      ),
+    );
+
+    try {
+      const updatedMessage = await updateMessageSavedStatus(chatId, messageId, saved);
+      setMessages((current) =>
+        current.map((message) => message.id === messageId ? updatedMessage : message),
+      );
+      setToast(saved ? 'Message saved' : 'Message removed from saved');
+    } catch (reason) {
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === messageId ? { ...message, savedAt: previousSavedAt } : message,
+        ),
+      );
+      setError(
+        reason instanceof ApiError
+          ? reason.message
+          : 'Unable to update saved message.',
+      );
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -493,6 +535,15 @@ export function ChatPage() {
 
   return (
     <div className="flex h-dvh min-h-120 bg-background">
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed left-1/2 top-5 z-50 -translate-x-1/2 rounded-full bg-accent px-5 py-3 text-sm font-medium text-accent-text shadow-lg"
+        >
+          {toast}
+        </div>
+      )}
       <ChatSidebar
         chats={chats}
         status={chatsStatus}
@@ -544,6 +595,7 @@ export function ChatPage() {
             activeTools={activeTools}
             onSuggestion={applySuggestion}
             onRegenerate={regenerate}
+            onToggleSaved={handleToggleSaved}
           />
           <div ref={bottom} />
         </section>

@@ -370,4 +370,72 @@ export class ChatController {
       return undefined;
     }
   }
+  updateSavedStatus: RequestHandler = async (req, res) => {
+    const { conversationId, messageId } = matchedData<{
+      conversationId: string;
+      messageId: string;
+    }>(req, { locations: ['params'] });
+
+    const { saved } = matchedData<{
+      saved: boolean;
+    }>(req, { locations: ['body'] });
+
+    const userId = req.userId!;
+
+    await this.findOwned(conversationId, userId);
+
+    const message = await this.messages.updateSavedStatus({
+      chatId: conversationId,
+      messageId,
+      userId,
+      saved,
+    });
+
+    if (!message) {
+      throw new AppError(404, 'MESSAGE_NOT_FOUND', 'Message not found');
+    }
+
+    return sendSuccess(
+      res,
+      200,
+      saved ? 'Message saved successfully' : 'Message unsaved successfully',
+      message,
+    );
+  };
+  
+  listSavedMessages: RequestHandler = async (req, res) => {
+    const { beforeSavedAt, beforeId } = matchedData<{
+      beforeSavedAt?: string;
+      beforeId?: string;
+    }>(req, { locations: ['query'] });
+
+    const userId = req.userId!;
+
+    const before =
+      beforeSavedAt && beforeId
+        ? {
+            savedAt: new Date(beforeSavedAt),
+            id: beforeId,
+          }
+        : undefined;
+
+    const results = await this.messages.listSavedForUser(userId, 21, before);
+
+    const hasMore = results.length > 20;
+    const messages = results.slice(0, 20);
+    const lastMessage = messages[messages.length - 1];
+
+    const nextPage =
+      hasMore && lastMessage
+        ? {
+            beforeSavedAt: lastMessage.savedAt,
+            beforeId: lastMessage._id.toString(),
+          }
+        : null;
+
+    sendSuccess(res, 200, 'Saved messages retrieved', {
+      messages,
+      nextPage,
+    });
+  };
 }
