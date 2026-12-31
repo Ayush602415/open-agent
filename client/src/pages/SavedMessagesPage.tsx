@@ -4,6 +4,7 @@ import { ApiError } from '../api/client.ts';
 import {
   listChats,
   listSavedMessages,
+  pinChat,
   renameChat,
   updateMessageSavedStatus,
   type Chat,
@@ -15,6 +16,7 @@ import { AppHeader } from '../components/AppHeader.tsx';
 import { ChatSidebar } from '../components/ChatSidebar.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { IconButton } from '../components/IconButton.tsx';
+import { useTextSize } from '../hooks/useTextSize.ts';
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'quietchat:sidebar-collapsed';
 
@@ -31,6 +33,15 @@ function conversationId(message: SavedMessage): string | undefined {
   return message.chatId._id ?? message.chatId.id;
 }
 
+function formatSavedDate(savedAt: string): string {
+  const date = new Date(savedAt);
+  if (Number.isNaN(date.getTime())) return 'Saved date unavailable';
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(date);
+}
+
 export function SavedMessagesPage() {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
@@ -44,6 +55,7 @@ export function SavedMessagesPage() {
   const [toast, setToast] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
+  const { textSize, setTextSize } = useTextSize();
 
   useEffect(() => {
     listChats()
@@ -129,9 +141,16 @@ export function SavedMessagesPage() {
         open={sidebarOpen}
         collapsed={sidebarCollapsed}
         onNewChat={() => navigate('/chats')}
+        onOpenSwitcher={() => navigate('/chats')}
         onRenameChat={async (chatId, title) => {
           const updatedChat = await renameChat(chatId, title);
-          setChats((current) => current.map((chat) => chat.id === chatId ? updatedChat : chat));
+          setChats((current) => current.map((chat) => (chat.id === chatId ? updatedChat : chat)));
+        }}
+        onPinChat={async (chatId, pinned) => {
+          const updatedChat = await pinChat(chatId, pinned);
+          setChats((current) =>
+            current.map((chat) => (chat.id === chatId ? { ...chat, pinnedAt: updatedChat.pinnedAt } : chat)),
+          );
         }}
         onSignOut={() => void logout()}
         onClose={() => setSidebarOpen(false)}
@@ -142,19 +161,26 @@ export function SavedMessagesPage() {
           title="Saved messages"
           sidebarCollapsed={sidebarCollapsed}
           onMenuClick={() => setSidebarOpen(true)}
+          onSearchClick={() => navigate('/chats')}
+          textSize={textSize}
+          onTextSizeChange={setTextSize}
         />
         <section className="min-h-0 flex-1 overflow-y-auto px-5 pb-10 pt-4 sm:px-10">
           <div className="mx-auto max-w-3xl">
             <h1 className="font-display text-3xl">Saved messages</h1>
             {loading ? (
-              <p role="status" className="mt-8 text-sm text-muted">Loading saved messages…</p>
+              <p role="status" className="mt-8 text-sm text-muted">
+                Loading saved messages…
+              </p>
             ) : messages.length === 0 ? (
               <div className="mt-16 text-center">
                 <div className="mx-auto grid size-12 place-items-center rounded-full bg-accent-soft text-accent">
                   <Icon name="bookmark" className="size-5" />
                 </div>
                 <p className="mt-4 font-medium">No saved messages yet</p>
-                <p className="mt-1 text-sm text-muted">Use the bookmark button on a message to save it here.</p>
+                <p className="mt-1 text-sm text-muted">
+                  Use the bookmark button on a message to save it here.
+                </p>
               </div>
             ) : (
               <div className="mt-8 space-y-4">
@@ -166,23 +192,32 @@ export function SavedMessagesPage() {
                       <div className="flex items-start justify-between gap-4">
                         <div className="min-w-0 flex-1">
                           {chatId ? (
-                            <Link to={`/chats/${chatId}`} className="text-xs font-medium text-accent hover:underline">
-                              {title}
+                            <Link
+                              to={`/chats/${chatId}?message=${encodeURIComponent(message.id)}`}
+                              className="block rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                            >
+                              <span className="text-xs font-medium text-accent">{title}</span>
+                              <p className="mt-2 whitespace-pre-wrap leading-7">{message.content}</p>
+                              <p className="mt-3 text-xs text-muted">
+                                Saved {formatSavedDate(message.savedAt)}
+                              </p>
                             </Link>
                           ) : (
-                            <span className="text-xs font-medium text-muted">{title}</span>
+                            <>
+                              <span className="text-xs font-medium text-muted">{title}</span>
+                              <p className="mt-2 whitespace-pre-wrap leading-7">{message.content}</p>
+                              <p className="mt-3 text-xs text-muted">
+                                Saved {formatSavedDate(message.savedAt)}
+                              </p>
+                            </>
                           )}
-                          <p className="mt-2 whitespace-pre-wrap leading-7">{message.content}</p>
-                          <p className="mt-3 text-xs text-muted">
-                            {message.role === 'assistant' ? 'Assistant' : 'You'}
-                          </p>
                         </div>
                         <IconButton
                           label="Remove saved message"
                           onClick={() => void unsave(message)}
                           className="size-9"
                         >
-                          <Icon name="bookmark" className="size-[18px]" />
+                          <Icon name="bookmark" className="size-[18px]" filled />
                         </IconButton>
                       </div>
                     </article>
@@ -200,7 +235,11 @@ export function SavedMessagesPage() {
                 )}
               </div>
             )}
-            {error && <p role="alert" className="mt-4 text-sm text-danger">{error}</p>}
+            {error && (
+              <p role="alert" className="mt-4 text-sm text-danger">
+                {error}
+              </p>
+            )}
           </div>
         </section>
       </main>

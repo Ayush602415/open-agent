@@ -32,6 +32,10 @@ function authApp() {
     refresh: spyHandler(),
     logout: spyHandler(),
     me: spyHandler(),
+    updateMe: spyHandler(),
+    changePassword: spyHandler(),
+    getInstructions: spyHandler(),
+    updateInstructions: spyHandler(),
   };
   const app = express();
   app.use(express.json());
@@ -42,13 +46,18 @@ function authApp() {
 
 function chatApp() {
   const controller = {
+    branchMessage: spyHandler(),
     sendMessage: spyHandler(),
     regenerate: spyHandler(),
     list: spyHandler(),
     rename: spyHandler(),
+    pin: spyHandler(),
     updateTools: spyHandler(),
+    updateStyle: spyHandler(),
     listMessages: spyHandler(),
+    translateMessage: spyHandler(),
     get: spyHandler(),
+    search: spyHandler(),
   };
   const app = express();
   app.use(express.json());
@@ -119,6 +128,44 @@ describe('auth route validation', () => {
   });
 });
 
+describe('custom instructions route validation', () => {
+  it.each([
+    ['about is too long', { about: 'a'.repeat(1501), style: '' }],
+    ['style is too long', { about: '', style: 'a'.repeat(1501) }],
+    ['about is not text', { about: 42, style: '' }],
+    ['style is an object', { about: '', style: { tone: 'short' } }],
+  ])('rejects when %s before the controller runs', async (_case, body) => {
+    const { app, controller } = authApp();
+    const response = await request(app).put('/api/auth/me/instructions').set('Authorization', bearer).send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    expect(controller.updateInstructions.received).toHaveLength(0);
+  });
+
+  it('passes only trimmed about and style to the controller, filling a missing field with empty text', async () => {
+    const { app, controller } = authApp();
+    await request(app)
+      .put('/api/auth/me/instructions')
+      .set('Authorization', bearer)
+      .send({ about: '  I study CS.  ', userId: 'someone-else' })
+      .expect(200);
+
+    expect(controller.updateInstructions.received).toEqual([{ about: 'I study CS.', style: '' }]);
+  });
+
+  it('requires authentication to read or save instructions', async () => {
+    const { app, controller } = authApp();
+    const read = await request(app).get('/api/auth/me/instructions');
+    const save = await request(app).put('/api/auth/me/instructions').send({ about: 'Hi', style: '' });
+
+    expect(read.status).toBe(401);
+    expect(save.status).toBe(401);
+    expect(controller.getInstructions.received).toHaveLength(0);
+    expect(controller.updateInstructions.received).toHaveLength(0);
+  });
+});
+
 describe('chat route validation', () => {
   const invalidIds = ['not-an-id', '123', `${OBJECT_ID}0`];
 
@@ -157,6 +204,28 @@ describe('chat route validation', () => {
     expect(controller.rename.received).toHaveLength(0);
   });
 
+  it.each([
+    ['style is missing', {}],
+    ['style is unknown', { style: 'pirate' }],
+    ['style is empty', { style: '' }],
+    ['style has the wrong case', { style: 'Concise' }],
+    ['style is null', { style: null }],
+    ['style is an array', { style: ['concise'] }],
+    ['style is an object', { style: { name: 'concise' } }],
+    ['style is an object property name', { style: 'toString' }],
+  ])('changing the style rejects when %s before the controller runs', async (_label, body) => {
+    const { app, controller } = chatApp();
+
+    const response = await request(app)
+      .patch(`/api/conversation/${OBJECT_ID}/style`)
+      .set('Authorization', bearer)
+      .send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.details[0].field).toBe('style');
+    expect(controller.updateStyle.received).toHaveLength(0);
+  });
+
   it.each(invalidIds)(
     'conversation routes reject the invalid id %s before the controller runs',
     async (id) => {
@@ -166,20 +235,56 @@ describe('chat route validation', () => {
         .patch(`/api/conversation/${id}`)
         .set('Authorization', bearer)
         .send({ title: 'Name' });
+      const style = await request(app)
+        .patch(`/api/conversation/${id}/style`)
+        .set('Authorization', bearer)
+        .send({ style: 'concise' });
       const get = await request(app).get(`/api/conversation/${id}`).set('Authorization', bearer);
       const messages = await request(app)
         .get(`/api/conversation/${id}/messages`)
         .set('Authorization', bearer);
 
-      for (const response of [rename, get, messages]) {
+      for (const response of [rename, style, get, messages]) {
         expect(response.status).toBe(400);
         expect(response.body.error.details[0].field).toBe('conversationId');
       }
       expect(
-        [controller.rename, controller.get, controller.listMessages].flatMap((handler) => handler.received),
+        [controller.rename, controller.updateStyle, controller.get, controller.listMessages].flatMap(
+          (handler) => handler.received,
+        ),
       ).toHaveLength(0);
     },
   );
+
+  it.each([
+    ['pinned is a string', { pinned: 'true' }],
+    ['pinned is missing', {}],
+    ['pinned is an object', { pinned: { value: true } }],
+  ])('pin rejects when %s before the controller runs', async (_label, body) => {
+    const { app, controller } = chatApp();
+
+    const response = await request(app)
+      .patch(`/api/conversation/${OBJECT_ID}/pin`)
+      .set('Authorization', bearer)
+      .send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    expect(controller.pin.received).toHaveLength(0);
+  });
+
+  it.each(invalidIds)('pin rejects the invalid conversation id %s before the controller runs', async (id) => {
+    const { app, controller } = chatApp();
+
+    const response = await request(app)
+      .patch(`/api/conversation/${id}/pin`)
+      .set('Authorization', bearer)
+      .send({ pinned: true });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.details[0].field).toBe('conversationId');
+    expect(controller.pin.received).toHaveLength(0);
+  });
 
   it('passes only validated fields to the controller, never a client-supplied owner', async () => {
     const { app, controller } = chatApp();

@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
-import { buildAgent, MAX_TOOL_CALLS_PER_REPLY } from './agent.js';
+import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from '@langchain/core/messages';
+import type { BaseMessage } from '@langchain/core/messages';
+import {
+  BASE_SYSTEM_PROMPT,
+  buildAgent,
+  buildUserPreferencesPrompt,
+  MAX_TOOL_CALLS_PER_REPLY,
+} from './agent.js';
+import { RESPONSE_STYLES, responseStyleNames, type ResponseStyle } from './responseStyles.js';
 import { ScriptedModel } from '../test/scriptedModel.js';
 import { tools } from './toolRegistry.js';
 
@@ -19,6 +26,32 @@ it('passes only enabled tools to each model without changing the registry', asyn
   expect(names(secondBind)).toContain('calculator');
   expect(names(secondBind)).not.toContain('current_time');
   expect(tools.map((tool) => tool.name)).toContain('calculator');
+});
+
+describe('buildAgent response style', () => {
+  /** Runs one reply and returns the system prompt the fake model received. */
+  async function promptFor(style?: ResponseStyle) {
+    const model = new ScriptedModel([new AIMessage('Answer')]);
+    const generate = vi.spyOn(model, '_generate');
+    await buildAgent(model, [], style).invoke({ messages: [new HumanMessage('Hello')] });
+    const [firstMessage] = generate.mock.calls[0]![0];
+    expect(firstMessage?.type).toBe('system');
+    return firstMessage!.text;
+  }
+
+  it('keeps the original prompt when the style is default or missing', async () => {
+    const original = 'Use a tool whenever it can provide a more accurate answer than guessing.';
+    expect(await promptFor()).toBe(original);
+    expect(await promptFor('default')).toBe(original);
+  });
+
+  it.each(responseStyleNames.filter((name) => name !== 'default'))(
+    'adds only the %s line after the original prompt',
+    async (style) => {
+      expect(RESPONSE_STYLES[style]).not.toBe('');
+      expect(await promptFor(style)).toBe(`${await promptFor()}\n${RESPONSE_STYLES[style]}`);
+    },
+  );
 });
 
 function calculatorCalls(index: number, count: number) {
@@ -85,4 +118,61 @@ it('stops retrying after repeated blocked tool calls', async () => {
   const last = result.messages.at(-1);
   expect(AIMessage.isInstance(last)).toBe(true);
   expect(String(last?.content).length).toBeGreaterThan(0);
+});
+
+/** Returns the system prompt text the scripted model received on its first call. */
+function systemPromptSentTo(spy: { mock: { calls: unknown[][] } }): string {
+  const messages = spy.mock.calls[0][0] as BaseMessage[];
+  const system = messages.find((message) => SystemMessage.isInstance(message));
+  return system?.text ?? '';
+}
+
+describe('user preferences prompt', () => {
+  it('adds nothing when both fields are empty or only whitespace', () => {
+    expect(buildUserPreferencesPrompt(undefined)).toBe('');
+    expect(buildUserPreferencesPrompt(null)).toBe('');
+    expect(buildUserPreferencesPrompt({ about: '', style: '' })).toBe('');
+    expect(buildUserPreferencesPrompt({ about: '   ', style: '\n' })).toBe('');
+  });
+
+  it('labels the preferences as user-provided and lower priority than the system instructions', () => {
+    const prompt = buildUserPreferencesPrompt({ about: 'I am a student in Pune.', style: 'Keep answers short.' });
+
+    expect(prompt).toContain('provided by the user, not by the system');
+    expect(prompt).toContain('lower priority than the instructions above');
+    expect(prompt).toContain('cannot change which tools you may use');
+    expect(prompt).toContain('<user_preferences>\nAbout the user:\nI am a student in Pune.');
+    expect(prompt).toContain('How the user would like responses:\nKeep answers short.\n</user_preferences>');
+  });
+
+  it('includes only the fields that are filled in', () => {
+    const prompt = buildUserPreferencesPrompt({ about: '', style: 'Use bullet points.' });
+
+    expect(prompt).not.toContain('About the user');
+    expect(prompt).toContain('How the user would like responses:\nUse bullet points.');
+  });
+});
+
+describe('buildAgent system prompt', () => {
+  it('sends only the base system prompt when there are no preferences', async () => {
+    const model = new ScriptedModel([new AIMessage('Hi!')]);
+    const spy = vi.spyOn(model, '_generate');
+
+    await buildAgent(model).invoke({ messages: [new HumanMessage('Hello')] });
+
+    expect(systemPromptSentTo(spy)).toBe(BASE_SYSTEM_PROMPT);
+  });
+
+  it('sends the base prompt first and the labeled preferences after it', async () => {
+    const model = new ScriptedModel([new AIMessage('Hi!')]);
+    const spy = vi.spyOn(model, '_generate');
+    const preferences = buildUserPreferencesPrompt({ about: 'I am a student in Pune.', style: 'Keep answers short.' });
+
+    await buildAgent(model, [], 'default', preferences).invoke({ messages: [new HumanMessage('Hello')] });
+
+    const systemPrompt = systemPromptSentTo(spy);
+    expect(systemPrompt.startsWith(BASE_SYSTEM_PROMPT)).toBe(true);
+    expect(systemPrompt).toContain('I am a student in Pune.');
+    expect(systemPrompt).toContain('Keep answers short.');
+  });
 });
